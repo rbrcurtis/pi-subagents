@@ -43,11 +43,11 @@ function installPolicy(events: PolicyEvents, policy: (request: SubagentModelPoli
 }
 
 describe("selectSpawnModel", () => {
-  it("uses an explicit same-provider model before the policy mapping", () => {
+  it("lets the policy decide an explicit model request", () => {
     const { pi, ctx, models } = fixture("trackable", ["auto", "claude-sonnet-4-6"]);
     installPolicy(pi.events as unknown as PolicyEvents, (req) => {
-      expect(req.requestedModel).toBe("trackable/claude-sonnet-4-6");
-      req.decision = { model: req.requestedModel!, source: "explicit" };
+      expect(req.requestedModel).toBe("sonnet");
+      req.decision = { model: "trackable/claude-sonnet-4-6", source: "explicit" };
     });
 
     expect(selectSpawnModel(pi, ctx, "Explore", "sonnet").model).toBe(models.sonnet);
@@ -70,7 +70,8 @@ describe("selectSpawnModel", () => {
 
     expect(() => selectSpawnModel(pi, ctx, "Explore", "anthropic/claude-sonnet-4-6"))
       .toThrow('Subagent model provider "anthropic" does not match parent provider "trackable"');
-    expect(emit).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0][1].requestedModel).toBe("anthropic/claude-sonnet-4-6");
   });
 
   it("rejects a policy-selected model from another provider", () => {
@@ -84,17 +85,24 @@ describe("selectSpawnModel", () => {
       .toThrow('Subagent model provider "anthropic" does not match parent provider "trackable"');
   });
 
-  it("does not emit policy request when an explicit model cannot be resolved", () => {
+  it("lets the policy rescue an unresolvable explicit model", () => {
+    const { pi, ctx, models } = fixture("trackable", ["auto"]);
+    installPolicy(pi.events as unknown as PolicyEvents, (req) => {
+      expect(req.requestedModel).toBe("missing");
+      req.decision = { model: "trackable/auto", source: "explicit" };
+    });
+
+    expect(selectSpawnModel(pi, ctx, "Explore", "missing").model).toBe(models.auto);
+  });
+
+  it("rejects an unresolvable explicit model when no policy decides", () => {
     const { pi, ctx } = fixture("trackable", ["auto"]);
-    const emit = vi.fn();
-    (pi.events as unknown as PolicyEvents).emit = emit;
 
     expect(() => selectSpawnModel(pi, ctx, "Explore", "missing"))
       .toThrow('Model not found: "missing"');
-    expect(emit).not.toHaveBeenCalled();
   });
 
-  it("rejects a missing qualified model by its exact identity without emitting policy", () => {
+  it("rejects a missing qualified model by its exact identity when no policy decides", () => {
     const anthropic = { id: "missing", provider: "anthropic", name: "Missing" } as TestModel;
     const { pi, ctx } = fixture("trackable", ["auto"], [anthropic]);
     const emit = vi.fn();
@@ -102,7 +110,7 @@ describe("selectSpawnModel", () => {
 
     expect(() => selectSpawnModel(pi, ctx, "Explore", "trackable/missing"))
       .toThrow('Model not found: "trackable/missing"');
-    expect(emit).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a qualified near-match instead of selecting a different model", () => {
@@ -112,7 +120,7 @@ describe("selectSpawnModel", () => {
 
     expect(() => selectSpawnModel(pi, ctx, "Explore", "trackable/claude-sonnet-4.6"))
       .toThrow('Model not found: "trackable/claude-sonnet-4.6"');
-    expect(emit).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a qualified model missing its model identity", () => {
@@ -122,7 +130,7 @@ describe("selectSpawnModel", () => {
 
     expect(() => selectSpawnModel(pi, ctx, "Explore", "trackable/"))
       .toThrow('Model not found: "trackable/"');
-    expect(emit).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledTimes(1);
   });
 
   it("throws a policy rejection before spawn", () => {

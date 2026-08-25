@@ -53,12 +53,39 @@ export function selectSpawnModel(
   const parent = ctx.model;
   if (!parent) throw new Error("Cannot select a subagent model without a parent model");
 
+  // A cross-provider fallback can never satisfy the parent-provider scope,
+  // so reject it before consulting any policy.
+  if (fallbackModel) assertParentProvider(fallbackModel, parent);
+
+  // Hand the raw request to the policy channel first. An explicit model is
+  // passed through unresolved so the policy (not built-in fuzzy resolution)
+  // decides what an unqualified or foreign name means.
   const request: SubagentModelPolicyRequest = {
     agentType,
     parentProvider: parent.provider,
     parentModel: `${parent.provider}/${parent.id}`,
   };
+  if (requestedModel) request.requestedModel = requestedModel;
 
+  pi.events.emit(SUBAGENT_MODEL_POLICY_CHANNEL, request);
+
+  if (request.decision) {
+    if (!isDecision(request.decision)) throw new Error("Invalid subagent policy decision");
+    if ("error" in request.decision) throw new Error(request.decision.error);
+
+    const slash = request.decision.model.indexOf("/");
+    if (slash <= 0) throw new Error(`Invalid subagent policy model: "${request.decision.model}"`);
+    const provider = request.decision.model.slice(0, slash);
+    const modelId = request.decision.model.slice(slash + 1);
+    if (!modelId) throw new Error(`Invalid subagent policy model: "${request.decision.model}"`);
+    const model = ctx.modelRegistry.find(provider, modelId);
+    if (!model) throw new Error(`Subagent policy model not found: "${request.decision.model}"`);
+    const selected = model as Model<Api>;
+    assertParentProvider(selected, parent);
+    return { model: selected, source: requestedModel ? "explicit" : "policy" };
+  }
+
+  // No policy decision: fall back to built-in resolution.
   let explicit: Model<Api> | undefined;
   if (requestedModel) {
     const slash = requestedModel.indexOf("/");
@@ -74,31 +101,9 @@ export function selectSpawnModel(
       explicit = resolved as Model<Api>;
     }
     assertParentProvider(explicit, parent);
-    request.requestedModel = `${explicit.provider}/${explicit.id}`;
   }
 
-  const fallback = explicit ?? fallbackModel ?? parent;
-  const fallbackSource: SpawnModelSource = explicit
-    ? "explicit"
-    : fallbackModel
-      ? "fallback"
-      : "parent";
-  assertParentProvider(fallback, parent);
-
-  pi.events.emit(SUBAGENT_MODEL_POLICY_CHANNEL, request);
-
-  if (!request.decision) return { model: fallback, source: fallbackSource };
-  if (!isDecision(request.decision)) throw new Error("Invalid subagent policy decision");
-  if ("error" in request.decision) throw new Error(request.decision.error);
-
-  const slash = request.decision.model.indexOf("/");
-  if (slash <= 0) throw new Error(`Invalid subagent policy model: "${request.decision.model}"`);
-  const provider = request.decision.model.slice(0, slash);
-  const modelId = request.decision.model.slice(slash + 1);
-  if (!modelId) throw new Error(`Invalid subagent policy model: "${request.decision.model}"`);
-  const model = ctx.modelRegistry.find(provider, modelId);
-  if (!model) throw new Error(`Subagent policy model not found: "${request.decision.model}"`);
-  const selected = model as Model<Api>;
-  assertParentProvider(selected, parent);
-  return { model: selected, source: explicit ? "explicit" : "policy" };
+  const model = explicit ?? fallbackModel ?? parent;
+  const source: SpawnModelSource = explicit ? "explicit" : fallbackModel ? "fallback" : "parent";
+  return { model, source };
 }
