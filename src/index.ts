@@ -1968,7 +1968,7 @@ The file format is a markdown file with YAML frontmatter and a system prompt bod
 ---
 description: <one-line description shown in UI>
 tools: <comma-separated built-in tools: read, bash, edit, write, grep, find, ls. Use "none" for no tools. Omit for all tools>
-model: <optional model as "provider/modelId", e.g. "anthropic/claude-haiku-4-5". Omit to inherit parent model>
+model: <optional model as "provider/modelId". Omit to inherit parent model>
 thinking: <optional thinking level: off, minimal, low, medium, high, xhigh. Omit to inherit>
 max_turns: <optional max agentic turns. 0 or omit for unlimited (default)>
 prompt_mode: <"replace" (body IS the full system prompt) or "append" (body is appended to default prompt). Default: replace>
@@ -2041,23 +2041,23 @@ Write the file using the write tool. Only write the file, nothing else.`;
       tools = customTools;
     }
 
-    // 4. Model
+    // 4. Model — offer the parent provider's models; never hardcode another provider.
+    const parentModels = ctx.model
+      ? ctx.modelRegistry.getAvailable().filter((m) => m.provider === ctx.model!.provider)
+      : [];
     const modelChoice = await ctx.ui.select("Model", [
       "inherit (parent model)",
-      "haiku",
-      "sonnet",
-      "opus",
+      ...parentModels.map((m) => `${m.provider}/${m.id}`),
       "custom...",
     ]);
     if (!modelChoice) return;
 
     let modelLine = "";
-    if (modelChoice === "haiku") modelLine = "\nmodel: anthropic/claude-haiku-4-5";
-    else if (modelChoice === "sonnet") modelLine = "\nmodel: anthropic/claude-sonnet-4-6";
-    else if (modelChoice === "opus") modelLine = "\nmodel: anthropic/claude-opus-4-6";
-    else if (modelChoice === "custom...") {
+    if (modelChoice === "custom...") {
       const customModel = await ctx.ui.input("Model (provider/modelId)");
       if (customModel) modelLine = `\nmodel: ${customModel}`;
+    } else if (modelChoice !== "inherit (parent model)") {
+      modelLine = `\nmodel: ${modelChoice}`;
     }
 
     // 5. Thinking

@@ -53,13 +53,11 @@ export function selectSpawnModel(
   const parent = ctx.model;
   if (!parent) throw new Error("Cannot select a subagent model without a parent model");
 
-  // A cross-provider fallback can never satisfy the parent-provider scope,
-  // so reject it before consulting any policy.
-  if (fallbackModel) assertParentProvider(fallbackModel, parent);
-
   // Hand the raw request to the policy channel first. An explicit model is
   // passed through unresolved so the policy (not built-in fuzzy resolution)
-  // decides what an unqualified or foreign name means.
+  // decides what an unqualified or foreign name means. An agent-type model
+  // pin that crosses providers is likewise left to the policy — a host can
+  // map the agent type to an allowed model instead of failing the spawn.
   const request: SubagentModelPolicyRequest = {
     agentType,
     parentProvider: parent.provider,
@@ -103,6 +101,7 @@ export function selectSpawnModel(
     assertParentProvider(explicit, parent);
   }
 
+  if (!explicit && fallbackModel) assertParentProvider(fallbackModel, parent);
   const model = explicit ?? fallbackModel ?? parent;
   const source: SpawnModelSource = explicit ? "explicit" : fallbackModel ? "fallback" : "parent";
   return { model, source };

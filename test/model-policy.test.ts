@@ -143,7 +143,7 @@ describe("selectSpawnModel", () => {
       .toThrow('This session uses provider "trackable"');
   });
 
-  it("rejects a cross-provider fallback before emitting a policy request", () => {
+  it("rejects a cross-provider fallback when no policy decides", () => {
     const anthropic = { id: "claude-sonnet-4-6", provider: "anthropic", name: "Sonnet" } as TestModel;
     const { pi, ctx } = fixture("trackable", ["auto"], [anthropic]);
     const emit = vi.fn();
@@ -151,7 +151,18 @@ describe("selectSpawnModel", () => {
 
     expect(() => selectSpawnModel(pi, ctx, "Explore", undefined, anthropic))
       .toThrow('Subagent model provider "anthropic" does not match parent provider "trackable"');
-    expect(emit).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the policy rescue a cross-provider agent-type pin", () => {
+    const anthropic = { id: "claude-haiku-4-5", provider: "anthropic", name: "Haiku" } as TestModel;
+    const { pi, ctx, models } = fixture("trackable", ["auto"], [anthropic]);
+    installPolicy(pi.events as unknown as PolicyEvents, (req) => {
+      expect(req.requestedModel).toBeUndefined();
+      req.decision = { model: "trackable/auto", source: "agent override" };
+    });
+
+    expect(selectSpawnModel(pi, ctx, "Explore", undefined, anthropic).model).toBe(models.auto);
   });
 
   it("falls back to the supplied model or parent when no policy is installed", () => {
