@@ -251,6 +251,19 @@ export interface RunResult {
 }
 
 /**
+ * The settle marker pi's answer-only prompts (/ask, /confirm, /tldr) and the
+ * narration nudge ask a model to emit when it has nothing left to do. A model
+ * prone to silent narration-only stops is nudged into a marker-only final turn,
+ * and if that turn is taken as the answer it shadows the real result one turn
+ * earlier. Treat the marker as absent when extracting the final answer.
+ */
+const SETTLE_MARKER_RE = /<\s*pi\s*:\s*done\s*\/?\s*>/gi;
+
+function stripSettleMarker(text: string): string {
+  return text.replace(SETTLE_MARKER_RE, "");
+}
+
+/**
  * Subscribe to a session and collect the last assistant message text.
  * Returns an object with a `getText()` getter and an `unsubscribe` function.
  */
@@ -264,7 +277,7 @@ function collectResponseText(session: AgentSession) {
       text += event.assistantMessageEvent.delta;
     }
   });
-  return { getText: () => text, unsubscribe };
+  return { getText: () => stripSettleMarker(text), unsubscribe };
 }
 
 /** Get the last assistant text from the completed session history. */
@@ -272,7 +285,7 @@ function getLastAssistantText(session: AgentSession): string {
   for (let i = session.messages.length - 1; i >= 0; i--) {
     const msg = session.messages[i];
     if (msg.role !== "assistant") continue;
-    const text = extractText(msg.content).trim();
+    const text = stripSettleMarker(extractText(msg.content)).trim();
     if (text) return text;
   }
   return "";

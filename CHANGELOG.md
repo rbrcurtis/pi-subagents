@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cross-provider agent-type model pins now go to the policy instead of failing the spawn.** An agent definition pinned to another provider's model (e.g. an `anthropic` pin in a `chatgpt` session) previously threw `Subagent model provider ... does not match parent provider` before the policy channel fired, so a host policy mapping the agent type to an allowed model could never rescue it. The fallback scope check now runs only when no policy decision is made, matching the policy-first contract for explicit requests.
 - **The create-agent wizard no longer hardcodes anthropic models.** The manual wizard's Model step previously offered `haiku` / `sonnet` / `opus` pinned to specific `anthropic` ids regardless of the session's provider, writing cross-provider pins for non-anthropic users. It now lists the parent provider's available models from the registry (`inherit (parent model)`, then `provider/modelId` entries, then `custom...`), and the agent-generation prompt template drops its anthropic example.
 
+### Fixed
+- **A nudged subagent no longer loses its result to the settle marker.** Models prone to silent narration-only stops are nudged, and the nudge's contract is a final marker-only turn (`<pi:done/>`) that pi strips before persistence. Final-output capture, however, read the *streamed* text of the last assistant message, which is captured before that strip — so the marker turn became the result and the real answer one turn earlier was discarded (the caller saw only the marker). The capture now ignores the settle marker in both the streamed collector and the history fallback: a marker-only turn trims to empty and falls through to the previous substantive assistant message, and a marker appended to a real answer is stripped from it. Applies to `runAgent` (foreground and background) and `resumeAgent`.
+
 ## [0.13.0] - 2026-06-30
 
 ### Added

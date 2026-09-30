@@ -138,6 +138,45 @@ function createSession(finalText: string) {
   return { session, listeners };
 }
 
+/**
+ * A session whose prompt emits one streamed assistant turn per entry in
+ * `turns`, the way pi does (message_start, text_delta chunks, message_end), so
+ * the streamed collector is exercised rather than the history fallback.
+ */
+function createStreamingSession(turns: string[]) {
+  const listeners: Array<(event: any) => void> = [];
+  const session = {
+    messages: [] as any[],
+    subscribe: vi.fn((listener: (event: any) => void) => {
+      listeners.push(listener);
+      return () => {};
+    }),
+    prompt: vi.fn(async () => {
+      for (const text of turns) {
+        const message = { role: "assistant", content: [{ type: "text", text }] };
+        session.messages.push(message);
+        const mid = Math.ceil(text.length / 2);
+        for (const listener of listeners) {
+          listener({ type: "message_start" });
+          for (const delta of [text.slice(0, mid), text.slice(mid)]) {
+            if (delta) {
+              listener({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta } });
+            }
+          }
+          listener({ type: "message_end", message });
+        }
+      }
+    }),
+    abort: vi.fn(),
+    steer: vi.fn(),
+    getActiveToolNames: vi.fn(() => ["read"]),
+    setActiveToolsByName: vi.fn(),
+    setSessionName: vi.fn(),
+    bindExtensions: vi.fn(async () => {}),
+  };
+  return { session, listeners };
+}
+
 const ctx = {
   cwd: "/tmp",
   model: undefined,
@@ -230,6 +269,44 @@ describe("agent-runner final output capture", () => {
     const result = await resumeAgent(session as any, "Continue");
 
     expect(result).toBe("RESUMED");
+  });
+
+  it("returns the report when a nudged settle marker follows it in a new turn", async () => {
+    // The narration nudge answers a text-only stop with a marker-only turn. The
+    // streamed collector resets on message_start, so without marker handling
+    // that turn becomes the answer and the report one turn earlier is lost.
+    const { session } = createStreamingSession(["# Report\n\nBody.", "<pi:done/>"]);
+    createAgentSession.mockResolvedValue({ session });
+
+    const result = await runAgent(ctx, "Explore", "research", { pi });
+
+    expect(result.responseText).toBe("# Report\n\nBody.");
+  });
+
+  it("treats a marker-only final turn as an empty answer", async () => {
+    const { session } = createStreamingSession(["<pi:done/>"]);
+    createAgentSession.mockResolvedValue({ session });
+
+    const result = await runAgent(ctx, "Explore", "noop", { pi });
+
+    expect(result.responseText).toBe("");
+  });
+
+  it("strips a trailing settle marker from an otherwise substantive answer", async () => {
+    const { session } = createSession("Answer.\n<pi:done/>");
+    createAgentSession.mockResolvedValue({ session });
+
+    const result = await runAgent(ctx, "Explore", "answer", { pi });
+
+    expect(result.responseText).toBe("Answer.");
+  });
+
+  it("resumeAgent also skips a settle marker turn after the report", async () => {
+    const { session } = createStreamingSession(["RESUMED BODY", "<pi:done/>"]);
+
+    const result = await resumeAgent(session as any, "Continue");
+
+    expect(result).toBe("RESUMED BODY");
   });
 
   it("sets the agent name as session name before binding extensions", async () => {
