@@ -133,6 +133,9 @@ function getStatusLabel(status: string, error?: string): string {
   }
 }
 
+/** Instruction appended to every completion notification so a redundant one costs no user-visible turn. */
+const REDUNDANT_NOTIFICATION_HINT = "If this notification adds nothing the user has not already been told, reply with exactly <pi:done/> and nothing else.";
+
 /** Escape XML special characters to prevent injection in structured notifications. */
 function escapeXml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -303,7 +306,7 @@ export default function (pi: ExtensionAPI) {
 
     pi.sendMessage<NotificationDetails>({
       customType: "subagent-notification",
-      content: notification + footer,
+      content: notification + footer + "\n\n" + REDUNDANT_NOTIFICATION_HINT,
       display: true,
       details: buildNotificationDetails(record, 500, agentActivity.get(record.id)),
     }, { deliverAs: "followUp", triggerTurn: true });
@@ -341,7 +344,7 @@ export default function (pi: ExtensionAPI) {
 
         pi.sendMessage<NotificationDetails>({
           customType: "subagent-notification",
-          content: `Background agent group completed: ${label}\n\n${notifications}\n\nUse get_subagent_result for full output.`,
+          content: `Background agent group completed: ${label}\n\n${notifications}\n\nUse get_subagent_result for full output.\n\n${REDUNDANT_NOTIFICATION_HINT}`,
           display: true,
           details,
         }, { deliverAs: "followUp", triggerTurn: true });
